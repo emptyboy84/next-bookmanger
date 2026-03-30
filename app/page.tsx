@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 // 폼 데이터의 타입 정의
-interface FormData {
+interface formData {
    title: string;
    author: string;
    publishDate: string;
@@ -12,7 +12,7 @@ interface FormData {
 }
 
 // 초기 빈 폼 상태 (재사용을 위해 상수로 분리)
-const EMPTY_FORM: FormData = {
+const EMPTY_FORM: formData = {
    title: "",
    author: "",
    publishDate: "",
@@ -22,8 +22,27 @@ const EMPTY_FORM: FormData = {
 };
 
 export default function Home() {
-   // 책 정보를 담을 빈 바구니(상태) 만들기
-   const [formData, setFormData] = useState<FormData>(EMPTY_FORM);
+   const [formData, setFormData] = useState<formData>(EMPTY_FORM);     // 1. 상태(State) 관리 바구니들
+   const [books, setBooks] = useState([]); // 📦 서버에서 가져온 책 목록을 담을 바구니
+   const [editingId, setEditingId] = useState<string | null>(null); // 현재 수정 중인 책의 ID
+
+   // 2. 서버에서 책 목록 가져오기 (GET)
+   const fetchBooks = async () => {
+      try {
+         const response = await fetch("/api/books");
+         const result = await response.json();
+         if (response.ok) {
+            setBooks(result.data); // 📦 가져온 데이터를 리액트 상태 (state) 바구니에 저장합니다.(바구니에 최신 데이터 담기)
+         }
+      } catch (error) {
+         console.error("책 목록 불러오기 중 오류 발생:", error);
+      }
+   }
+   // 3. 페이지가 처음 켜질 때 한 번만 목록 불러오기
+   useEffect(() => { fetchBooks(); }, [])//[]:이것은 "화면이 처음 켜질 때 딱 한 번만 실행해줘!"라는 뜻입니다.
+
+
+
 
    // 사용자가 입력할 때마다 바구니(formData) 업데이트
    const handleChange = (
@@ -33,14 +52,36 @@ export default function Home() {
       setFormData({ ...formData, [e.target.name]: e.target.value });
    };
 
+   // 버튼을 눌렀을 때 수정 모드로 변경
+   const handleEditClick = (book: any) => {
+      setEditingId(book._id);
+      setFormData({
+         title: book.title,
+         author: book.author,
+         publishDate: book.publishDate ? new Date(book.publishDate).toISOString().split('T')[0] : "",
+         genre: book.genre,
+         summary: book.summary || "",
+         price: book.price ? book.price.toString() : "",
+      });
+   };
+
+   // 수정 취소
+   const handleCancelEdit = () => {
+      setEditingId(null);
+      setFormData(EMPTY_FORM);
+   };
+
+   // 5. 새로운 책 등록하기 (POST) 및 기존 책 수정 (PUT)
    // 폼 제출 핸들러 (async로 선언해서 await를 사용할 수 있게 함)
-   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => { //e는 이벤트 객체 
       e.preventDefault(); // 브라우저 기본 제출 동작(페이지 새로고침) 막기
 
       try {
-         // 우리가 만든 POST API 주소로 데이터를 보냅니다.
-         const response = await fetch("/api/books", {
-            method: "POST",
+         const url = editingId ? `/api/books/${editingId}` : "/api/books";
+         const method = editingId ? "PUT" : "POST";
+
+         const response = await fetch(url, {
+            method,
             headers: {
                "Content-Type": "application/json",
             },
@@ -49,23 +90,48 @@ export default function Home() {
 
          if (response.ok) {
             // response.ok === true  →  상태 코드 200~299  →  성공!
-            alert("책이 성공적으로 저장되었습니다!");
-            setFormData(EMPTY_FORM); // 저장 성공 후 입력 칸 비우기
-         } else {
-            alert("책 저장 실패");
+            alert(editingId ? "책이 성공적으로 수정되었습니다!" : "책이 성공적으로 저장되었습니다!");
+            setFormData(EMPTY_FORM); // 폼 비우고 최신 목록 다시 불러오기
+            setEditingId(null); // 수정 상태 초기화
+            fetchBooks(); // 데이터 갱신
          }
       } catch (error) {
-         console.error("책 등록 중 오류 발생:", error);
-         alert("서버와 통신 중 에러가 발생했습니다.");
+         console.error("책 등록/수정 중 오류 발생:", error);
+      }
+   };
+
+
+
+
+
+   // 3. 특정 책 삭제하는 함수
+   const handleDelete = async (id: string) => {
+      if (!confirm("정말 삭제하시겠습니까?")) return;//취소하면 함수 종료
+
+      try {
+         const response = await fetch(`/api/books/${id}`, {
+            method: "DELETE",
+         });
+
+         if (response.ok) {
+            alert("책이 성공적으로 삭제되었습니다!");
+            fetchBooks();//삭제 후 목록 새로고침
+         } else {
+            alert("책 삭제 실패");
+         }
+      } catch (error) {
+         console.error("책 삭제 중 오류 발생:", error);
       }
    };
 
    return (
-
       <main style={{ padding: "20px" }}>
          <h1>📚 도서 관리 대시보드</h1>
 
-         <form onSubmit={handleSubmit}>
+         {/* 등록 폼 영역 */}
+
+         <form onSubmit={handleSubmit} style={{ marginBottom: "40px", display: "flex", gap: "10px" }}>
+
             <div>
                <label htmlFor="title">제목 *</label>
                <input
@@ -136,8 +202,38 @@ export default function Home() {
                />
             </div>
 
-            <button type="submit">책 저장하기</button>
+            <div style={{ display: "flex", gap: "10px", alignItems: "flex-end" }}>
+               <button type="submit">{editingId ? "수정완료" : "등록"}</button>
+               {editingId && (
+                  <button type="button" onClick={handleCancelEdit}>
+                     취소
+                  </button>
+               )}
+            </div>
          </form>
+         <hr />
+         {/* 리스트 출력 영역 */}
+         <h2>저장된 도서 목록</h2>
+         <ul>
+            {books.map((book: any) => (
+               <li key={book._id} style={{ marginBottom: "10px" }}>
+                  <strong>{book.title}</strong> - {book.author} ({book.genre})
+                  {/* 삭제 버튼 연결! */}
+                  <button
+                     onClick={() => handleEditClick(book)}
+                     style={{ marginLeft: "10px", color: "blue", cursor: "pointer" }}
+                  >
+                     수정 ✏️
+                  </button>
+                  <button
+                     onClick={() => handleDelete(book._id)}
+                     style={{ marginLeft: "10px", color: "red", cursor: "pointer" }}
+                  >
+                     삭제 🗑️
+                  </button>
+               </li>
+            ))}
+         </ul>
       </main>
    );
 }
